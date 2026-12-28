@@ -61,6 +61,7 @@ import '../ble/pebble_link.dart' show PebbleLink;
 import '../ble/polar_loop_link.dart' show PolarLoopLink;
 import '../ble/ultrahuman_link.dart' show UltrahumanLink;
 import '../cloud/companion_client.dart';
+import '../health/galaxy_watch_link.dart' show GalaxyWatchLink;
 import '../compute/derivation_engine.dart';
 import '../compute/derive_scheduler.dart';
 import '../compute/inputs/garmin_inputs.dart' show isWearableFamily;
@@ -2274,6 +2275,7 @@ class AppState extends ChangeNotifier {
     await bounded('pebble', PebbleLink.instance.stop);
     await bounded('polar_loop', PolarLoopLink.instance.stop);
     await bounded('coros', CorosLink.instance.stop);
+    await bounded('galaxy_watch', GalaxyWatchLink.instance.stop);
     for (final link in SessionLink.all) {
       await bounded(link.entry.id, link.stop);
     }

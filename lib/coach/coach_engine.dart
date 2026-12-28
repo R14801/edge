@@ -476,20 +476,22 @@ class CoachEngine {
   Future<List<CoachSessionMeta>> listSessions() async {
     try {
       final f = await _indexFile();
-      if (!await f.exists()) return _sessionsFromFiles();
-      final list = (jsonDecode(await f.readAsString()) as List)
-          .map((e) => CoachSessionMeta.fromJson((e as Map).cast<String, dynamic>())).toList();
-      // A kill between a chat's write and the index write leaves the chat
-      // file out of the index; pick those up instead of orphaning them.
-      list.addAll(await _sessionsFromFiles(known: {for (final m in list) m.id}));
-      list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      return list;
+      if (await f.exists()) {
+        final list = (jsonDecode(await f.readAsString()) as List)
+            .map((e) => CoachSessionMeta.fromJson((e as Map).cast<String, dynamic>())).toList();
+        // A kill between a chat's write and the index write leaves the chat
+        // file out of the index; pick those up instead of orphaning them.
+        list.addAll(await _sessionsFromFiles(known: {for (final m in list) m.id}));
+        list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        return list;
+      }
     } catch (_) {
       // Unreadable index (e.g. truncated by a kill mid-write): rebuild it from
       // the chat files instead of returning [] — the next save would rewrite
       // the index with only the current chat and orphan every other one.
       return _sessionsFromFiles();
     }
+    return _sessionsFromFiles();
   }
 
   Future<List<CoachSessionMeta>> _sessionsFromFiles({Set<String> known = const {}}) async {

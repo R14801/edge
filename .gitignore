@@ -119,3 +119,7 @@ docs/internal/
 payload*.json
 
 MULTIDEVICE_PROGRESS.md
+
+# Proprietary Samsung Health SDK AARs (user-supplied locally; never commit).
+android/app/libs/samsung-health-data-api*.aar
+android/wear/libs/samsung-health-sensor-api*.aar

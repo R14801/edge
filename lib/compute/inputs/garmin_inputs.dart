@@ -39,6 +39,12 @@ const String kHelioFamily = 'helio_strap';
 /// method every ring is.
 const String kPolarLoopFamily = 'polar_loop';
 
+/// Samsung Galaxy Watch via Health Connect / Samsung Health Data SDK
+/// (`lib/health/galaxy_watch_link.dart`). Served by [sparseColumn].
+/// EXPERIMENTAL (R6): HR cadence depends on Samsung Health's measurement
+/// mode (continuous vs periodic) and must be verified on real hardware.
+const String kGalaxyWatchFamily = 'galaxy_watch';
+
 /// The widest gap, in seconds, between two readings still taken as one 1 Hz
 /// run (a strap's seconds laid over a wearable's day): a dropped second or
 /// two. A reading further off is a wearable's own and stands for its minutes.
@@ -60,6 +66,7 @@ const Map<String, int> kHrCadenceSec = {
   kUltrahumanFamily: 300,
   kColmiFamily: 300,
   kOuraFamily: 300,
+  kGalaxyWatchFamily: 60,
 };
 
 /// The method family behind every number derived from [family]'s data: the
@@ -78,6 +85,7 @@ const Map<String, String> kMethodFamily = {
   kUltrahumanFamily: 'hr_5min',
   kColmiFamily: 'hr_5min',
   kOuraFamily: 'hr_5min',
+  kGalaxyWatchFamily: 'hr_1min',
 };
 
 /// The wearable families: every one with a column ([kHrCadenceSec]), never

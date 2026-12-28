@@ -15,7 +15,12 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../ble/adapters/_registry.dart'
-    show DeviceCategory, categoryOf, kBandRegistry, kThermometer;
+    show
+        DeviceCategory,
+        categoryOf,
+        kBandRegistry,
+        kHealthStoreLabels,
+        kThermometer;
 import '../../ble/session_link.dart' show SessionLink;
 import '../../compute/inputs/canonical.dart';
 import '../../compute/inputs/validation_bands.dart' show kTruthBandRows;
@@ -119,6 +124,8 @@ AppLocalizations _l(BuildContext c) =>
 
 /// The wearable's name as a sentence uses it ("From your Garmin watch").
 String wearableName(String adapterId) {
+  final storeLabel = kHealthStoreLabels[adapterId];
+  if (storeLabel != null) return storeLabel;
   for (final e in kBandRegistry) {
     if (e.id == adapterId) return e.label;
   }

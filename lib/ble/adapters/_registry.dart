@@ -1630,6 +1630,37 @@ const Map<InputSignal, Duration> kHrSensorSignals = {
 /// gen5 reuses gen4's map: `kWhoopGen5`'s own doc comment states "same inner
 /// payload layout as gen4 — only the envelope differs", so gen4's declared
 /// signal set is the verified fact for gen5 too, not a guess.
+/// The signals a Galaxy Watch supplies through the phone-side Health Connect
+/// bridge today (Stage 1): sparse heart rate, daily steps, Samsung Health's
+/// sleep stages, daily SpO2, and attributed vendor observations.
+///
+/// HRV (`rrIntervals` / `deviceHrv`), respiratory rate, stress, and skin
+/// temperature are deliberately NOT declared yet: neither Health Connect nor
+/// Samsung Health exports HRV/resp/stress, and `skinTempC` waits for Stage 2
+/// (Samsung Health Data SDK AAR). Never declare an absent signal.
+const Map<InputSignal, Duration> kGalaxyWatchSignals = {
+  InputSignal.hrSparse: Duration(minutes: 1),
+  InputSignal.steps: Duration(days: 1),
+  InputSignal.deviceStages: Duration.zero,
+  InputSignal.deviceSpo2: Duration(days: 1),
+  InputSignal.vendorScalars: Duration.zero,
+};
+
+/// Stable adapter/device-family id for Samsung Galaxy Watches (Wear OS 3+).
+const String kGalaxyWatchId = 'galaxy_watch';
+
+/// Non-BLE wearables linked through platform health stores / companion apps
+/// instead of a GATT scan. Kept out of [kBandRegistry] so BLE scans,
+/// `kAskPickerSensors`, and registry guard tests stay pure.
+const Map<String, String> kHealthStoreLabels = <String, String>{
+  kGalaxyWatchId: 'Galaxy Watch',
+};
+
+const Map<String, DeviceCategory> kHealthStoreCategories =
+    <String, DeviceCategory>{
+  kGalaxyWatchId: DeviceCategory.wearable,
+};
+
 const Map<String, Map<InputSignal, Duration>> kAdapterSignals =
     <String, Map<InputSignal, Duration>>{
   'gen4': kWhoopGen4Signals,
@@ -1648,6 +1679,7 @@ const Map<String, Map<InputSignal, Duration>> kAdapterSignals =
   'miscale_bc': <InputSignal, Duration>{},
   'miscale2': <InputSignal, Duration>{},
   'garmin': kGarminSignals,
+  kGalaxyWatchId: kGalaxyWatchSignals,
 };
 
 /// POLICY EXCEPTION PE-1 (docs/internal/sparse_device_analytics_architecture.md
@@ -1662,6 +1694,10 @@ const Set<String> kDeviceRmssdFamilies = {'helio_strap'};
 /// [adapterId]'s [DeviceCategory], or null for an id this build has no
 /// entry for.
 DeviceCategory? categoryOf(String? adapterId) {
+  if (adapterId != null) {
+    final storeCategory = kHealthStoreCategories[adapterId];
+    if (storeCategory != null) return storeCategory;
+  }
   for (final e in kBandRegistry) {
     if (e.id == adapterId) return e.category;
   }

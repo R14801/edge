@@ -41,10 +41,10 @@ String? _widget(ArgumentList args) => switch (args.parent) {
 };
 
 bool _keyed(ArgumentList args) =>
-    args.arguments.whereType<NamedExpression>().any(
+    args.arguments.whereType<NamedArgument>().any(
       (a) =>
-          a.name.label.name == 'section' &&
-          a.expression.unParenthesized is! NullLiteral,
+          a.name.lexeme == 'section' &&
+          a.argumentExpression.unParenthesized is! NullLiteral,
     );
 
 bool _covered(ArgumentList args) {

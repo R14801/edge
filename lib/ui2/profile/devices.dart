@@ -52,6 +52,8 @@ import '../../ble/adapters/_registry.dart'
         kColmi,
         kCoros,
         kGarmin,
+        kGalaxyWatchId,
+        kHealthStoreLabels,
         kHelioStrap,
         kMiBand234,
         kMiScale2,
@@ -84,6 +86,7 @@ import '../../ble/ble_state.dart' show BandStatus, kMaxConcurrentSecondaryLinks;
 import '../../compute/inputs/canonical.dart' show columnFor, flagOnOrPrimary;
 import '../../data/db.dart' show LocalDb;
 import '../../data/step_calibration.dart';
+import '../../health/galaxy_watch_link.dart' show GalaxyWatchLink;
 import '../../l10n/app_localizations.dart';
 import '../../notify/battery_forecast.dart';
 import '../../state/prefs.dart' show Prefs;
@@ -177,6 +180,8 @@ String sourceTierDetail(BuildContext c, SourceTier t) {
 /// the honest answer for all of those, and every caller has a word for it.
 String? bandLabelFor(String? adapterId) {
   if (adapterId == null || adapterId.isEmpty) return null;
+  final storeLabel = kHealthStoreLabels[adapterId];
+  if (storeLabel != null) return storeLabel;
   for (final e in kBandRegistry) {
     if (e.id == adapterId) return e.label;
   }
@@ -1032,7 +1037,12 @@ IconData sensorIcon(String? adapterId) => switch (adapterId) {
       'ultrahuman' => LucideIcons.circle,
       'thermometer' => LucideIcons.thermometer,
       'miscale_bc' || 'miscale2' => LucideIcons.scale,
-      'garmin' || 'miband234' || 'pebble' || 'polar_loop' => LucideIcons.watch,
+      'garmin' ||
+      'miband234' ||
+      'pebble' ||
+      'polar_loop' ||
+      kGalaxyWatchId =>
+        LucideIcons.watch,
       _ => LucideIcons.heartPulse,
     };
 
@@ -2290,6 +2300,7 @@ class _DeviceDetailState extends State<DeviceDetail> {
         'oura' => () => _syncRing(c, s.family),
         'coros' => () => _syncCorosWatch(c),
         'garmin' => () => _syncGarminWatch(c),
+        kGalaxyWatchId => () => _syncGalaxyWatch(c),
         'ultrahuman' => () => _syncUltrahumanRing(c),
         'miband234' => () => _syncMiband(c),
         'pebble' => () => _syncPebble(c),
@@ -2407,6 +2418,11 @@ Future<void> _syncGarminWatch(BuildContext c) => syncWith(c,
     sync: () => GarminLink.instance.sync(),
     fail: _watchFail);
 
+Future<void> _syncGalaxyWatch(BuildContext c) => syncWith(c,
+    start: (_) => uiText(c, 'Syncing…'),
+    sync: () => GalaxyWatchLink.instance.sync(),
+    fail: _watchFail);
+
 Future<void> _syncUltrahumanRing(BuildContext c) => syncWith(c,
     start: _ringStart,
     sync: () => UltrahumanLink.instance.sync(),
@@ -2488,7 +2504,11 @@ Future<void> _confirmForgetSensor(BuildContext c, HealthSource s) async {
   );
   if (ok != true) return;
   try {
-    await HrsLink.forgetDevice(id);
+    if (s.family == kGalaxyWatchId) {
+      await GalaxyWatchLink.forget(id);
+    } else {
+      await HrsLink.forgetDevice(id);
+    }
   } catch (e) {
     messenger?.showSnackBar(SnackBar(
         content: Text(l?.devicesCouldNotForget(e.toString()) ??

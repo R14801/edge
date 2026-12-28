@@ -252,6 +252,19 @@ configure:
   body temperature readings, and your workouts and their routes. Every import
   is something you start by hand, never a background sync, and what it reads
   stays on your device: reading from your health app sends nothing anywhere.
+- **Galaxy Watch link (Android)** — if you link a Samsung Galaxy Watch from
+  Profile › Sources, the App reads only records written by Samsung Health
+  (`com.sec.android.app.shealth`) from Health Connect within the standard
+  30-day foreground window (heart rate, sleep stages, steps, and SpO2), and
+  when you tap sync or during a foreground/piggyback refresh; it does not
+  request Health Connect background-read or history permissions, and skips the
+  App's own exported records. On builds that include the optional Samsung
+  Health Data SDK library (Android 10+), that SDK is preferred for overlapping
+  types so nothing is counted twice, and can additionally read skin
+  temperature, body composition, sleep score, Energy Score, sleep-apnea flags,
+  and irregular heart-rhythm notifications (where supported by your phone and
+  region). Everything read stays strictly on your device in the local database
+  and is never sent to any server.
 - **OpenRouter sign-in** — you can sign in at openrouter.ai instead of pasting
   an AI Coach key. The sign-in happens in your browser; OpenRouter hands the App
   a key for your own OpenRouter account, which is kept in the device

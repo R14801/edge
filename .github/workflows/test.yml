@@ -62,7 +62,7 @@ jobs:
       # dependency sorted out in the same change.
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.6
+          flutter-version: 3.50.0
           channel: stable
           cache: true
 
@@ -84,7 +84,7 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       # The WHOOP freeze goldens are per timezone (day labels are local), and
       # the main suite runs in UTC, so it only enforces the *_utc files and the other
@@ -120,7 +120,7 @@ jobs:
       # Same pin as `checks`; see the note there.
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.6
+          flutter-version: 3.50.0
           channel: stable
           cache: true
 

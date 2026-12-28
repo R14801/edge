@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Samsung Health Data SDK AAR declares minSdk 29; runtime checks in
+         SamsungHealthDataBridgeImpl gate all SDK calls to Android 10 (API 29+)
+         and fall back to Health Connect on API 26–28. -->
+    <uses-sdk tools:overrideLibrary="com.samsung.android.sdk.health.data" />
     <!-- BLE: Android 12+ uses BLUETOOTH_SCAN/CONNECT; older needs location for scan. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
@@ -119,6 +123,10 @@
     <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
     <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
     <uses-permission android:name="android.permission.health.READ_BODY_TEMPERATURE" />
+    <!-- Galaxy Watch via Health Connect (foreground/30-day reads, no background/history
+         declarations). SpO2 is READ only; heart rate, steps, sleep, and exercise READ
+         permissions are already declared above. -->
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
     <!-- Seeding a SHADOW resting-HR baseline from history the phone already
          holds (lib/health/health_rhr_seed.dart). READ_RESTING_HEART_RATE is
          already declared above for the write path. -->
@@ -367,6 +375,8 @@
         </intent>
         <!-- Health Connect app discovery (for install/status checks). -->
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- Samsung Health discovery (for Galaxy Watch Data SDK / origin checks). -->
+        <package android:name="com.sec.android.app.shealth" />
         <!-- Lets url_launcher find a Custom Tabs browser for the "Sign in with
              ChatGPT" page (LaunchMode.inAppBrowserView); without it Android 11+
              falls back to a WebView. -->

@@ -69,6 +69,7 @@ import '../profile/devices.dart'
         refuseIfSensorCapReached,
         sensorCapReached,
         sensorIcon;
+import '../profile/galaxy_watch_link_screen.dart' show GalaxyWatchLinkScreen;
 import '../profile/pair_sensor.dart' show PairSensorScreen;
 import '../profile/profile.dart' show SetRow;
 
@@ -753,6 +754,26 @@ class DevicePickerView extends StatelessWidget {
                         ),
                       ),
                     ),
+                Section(
+                  'Health store & watches',
+                  Surface(
+                    pad: const EdgeInsets.symmetric(horizontal: S.x4),
+                    child: SetRow(
+                      LucideIcons.watch,
+                      C.indigo,
+                      'Samsung Galaxy Watch',
+                      sub: 'Link via Health Connect (Android). '
+                          'Optional Samsung Health Data SDK & Wear OS companion.',
+                      onTap: busy
+                          ? null
+                          : () => Navigator.of(c).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const GalaxyWatchLinkScreen(),
+                                ),
+                              ),
+                    ),
+                  ),
+                ),
                 if (onSkip != null) ...[
                   const SizedBox(height: S.x5),
                   BigButton(l?.pairingSkipForNow ?? 'Skip for now',

@@ -687,15 +687,20 @@ class HealthExporter {
   /// Health sync is off or the store is unavailable, just without the lock.
   static Future<T> retimeWorkout<T>(
       int oldStart, int oldEnd, Future<T> Function() write) async {
+    final bool skipLock;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(kHealthSyncPref) != true) return write();
-      await shared._ensureConfigured();
-      if (await shared._androidUnavailable() != null) return write();
+      if (prefs.getBool(kHealthSyncPref) != true) {
+        skipLock = true;
+      } else {
+        await shared._ensureConfigured();
+        skipLock = await shared._androidUnavailable() != null;
+      }
     } catch (e) {
       debugPrint('[health] retimeWorkout: $e');
       return write();
     }
+    if (skipLock) return write();
     return shared._workoutLock.run(() async {
       shared._storeHung = false;
       try {

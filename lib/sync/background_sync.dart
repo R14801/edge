@@ -39,6 +39,7 @@ import '../data/db.dart';
 import '../ecg/ecg_guard_store.dart';
 import '../ecg/ecg_recovery.dart';
 import '../ecg/ecg_transport.dart';
+import '../health/galaxy_watch_link.dart';
 import '../notify/notification_center.dart';
 import '../notify/notification_event.dart';
 import '../state/alarm_schedule.dart';
@@ -646,6 +647,13 @@ Future<void> syncPairedSensors() async {
     await HelioStrapLink.instance.sync();
   } catch (e) {
     debugPrint('[bgsync] helio_strap sync skipped: $e');
+  }
+  // Same piggyback for a linked Galaxy Watch (Android Health Connect /
+  // optional Samsung Health Data SDK seam). No-ops when unlinked or on iOS.
+  try {
+    await GalaxyWatchLink.instance.sync();
+  } catch (e) {
+    debugPrint('[bgsync] galaxy_watch sync skipped: $e');
   }
   // Thermometer and scales: same piggyback; each no-ops when unpaired and
   // only reaches a device that happens to be awake and nearby.

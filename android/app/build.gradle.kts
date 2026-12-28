@@ -45,6 +45,12 @@ fun signingValue(propKey: String, envKey: String): String? =
 val hasReleaseSigning =
     signingValue("storeFile", "ANDROID_KEYSTORE_PATH") != null
 
+val samsungDataAars = file("libs")
+    .listFiles { f -> f.isFile && f.name.startsWith("samsung-health-data-api") && f.name.endsWith(".aar") }
+    ?.toList()
+    .orEmpty()
+val hasSamsungHealthSdk = samsungDataAars.isNotEmpty()
+
 android {
     namespace = "wtf.openstrap.openstrap_edge"
     compileSdk = flutter.compileSdkVersion
@@ -61,6 +67,16 @@ android {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            java.srcDir(if (hasSamsungHealthSdk) "src/samsungSdk/kotlin" else "src/noSamsungSdk/kotlin")
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "wtf.openstrap.openstrap_edge"
@@ -70,6 +86,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        buildConfigField("boolean", "HAS_SAMSUNG_HEALTH_SDK", hasSamsungHealthSdk.toString())
 
         // Retain FULL native debug symbols in the release bundle so Play Console
         // AND Crashlytics can symbolicate native/ANR frames. Without this, ANRs
@@ -152,6 +170,11 @@ flutter {
 }
 
 dependencies {
+    // Optional proprietary Samsung Health Data SDK AAR (dropped into android/app/libs/).
+    // Builds without it keep working and fall back to Health Connect automatically.
+    if (samsungDataAars.isNotEmpty()) {
+        implementation(files(samsungDataAars))
+    }
     // Backs isCoreLibraryDesugaringEnabled (required by ota_update 7.x).
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Native sleep-session writer. Match health 11.1.1's AndroidX version so

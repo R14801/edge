@@ -23,7 +23,7 @@ Builds:
     commit: v0.13.0
     output: build/app/outputs/flutter-apk/app-release.apk
     srclibs:
-      - flutter@3.41.6
+      - flutter@3.50.0
     rm:
       - ios
       - lib/firebase_options.dart
