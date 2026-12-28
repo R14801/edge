@@ -29,3 +29,10 @@ plugins {
 }
 
 include(":app")
+
+val hasSamsungSensorSdk = file("wear/libs")
+    .listFiles { f -> f.isFile && f.name.startsWith("samsung-health-sensor-api") && f.name.endsWith(".aar") }
+    ?.isNotEmpty() == true
+if (hasSamsungSensorSdk || providers.gradleProperty("includeWear").orNull == "true") {
+    include(":wear")
+}

@@ -23,9 +23,13 @@ class _FakeBridge implements GalaxyWatchBridge {
     grantedPermissions: {'heart_rate', 'sleep', 'steps', 'spo2'},
   );
   GalaxyWatchSdkStatus sdkStatus = GalaxyWatchSdkStatus.unbundled;
+  GalaxyWatchWearStatus wearStatus = GalaxyWatchWearStatus.unavailable;
 
   GalaxyWatchBatch hcBatch = const GalaxyWatchBatch(ok: true);
   GalaxyWatchBatch sdkBatch = const GalaxyWatchBatch(ok: false, error: 'sdk_not_bundled');
+  List<GalaxyWatchWearBatch> wearBatches = const [];
+  final List<(int seqId, String nodeId)> ackedWear = <(int, String)>[];
+  Future<void> Function(int seqId, String nodeId)? onAck;
 
   Set<String>? lastHcTypes;
   Set<String>? lastSdkTypes;
@@ -38,6 +42,9 @@ class _FakeBridge implements GalaxyWatchBridge {
 
   @override
   Future<GalaxyWatchSdkStatus> getSamsungSdkStatus() async => sdkStatus;
+
+  @override
+  Future<GalaxyWatchWearStatus> getWearStatus() async => wearStatus;
 
   @override
   Future<bool> requestHealthConnectPermissions() async => true;
@@ -67,6 +74,19 @@ class _FakeBridge implements GalaxyWatchBridge {
   }) async {
     lastSdkTypes = types;
     return sdkBatch;
+  }
+
+  @override
+  Future<List<GalaxyWatchWearBatch>> drainWearBatches({int limit = 50}) async =>
+      List<GalaxyWatchWearBatch>.of(wearBatches);
+
+  @override
+  Future<bool> ackWearBatch({required int seqId, required String nodeId}) async {
+    if (onAck != null) {
+      await onAck!(seqId, nodeId);
+    }
+    ackedWear.add((seqId, nodeId));
+    return true;
   }
 }
 
@@ -374,6 +394,91 @@ void main() {
       final report = await iosLink.syncWithReport();
       expect(report.ok, isTrue);
       expect(report.hrSamples, 0);
+    });
+
+    test('parseWearBatchJson enforces bounds, drops malformed entries, and merges per second', () {
+      expect(parseWearBatchJson('not json'), isEmpty);
+      expect(parseWearBatchJson('{"seqId":1}'), isEmpty);
+
+      final parsed = parseWearBatchJson('''
+      {
+        "seqId": 7,
+        "samples": [
+          {"tsSec": 1700000000, "hr": 61, "rrMs": [980, 120, 1005, 3100]},
+          {"tsSec": 1700000000, "skinTempC": 33.2},
+          {"tsSec": 1700000001, "hr": 0, "skinTempC": 10.0, "rrMs": [100]},
+          {"tsSec": 0, "hr": 70},
+          {"tsSec": 1700000002, "hr": 261, "skinTempC": 49.0},
+          {"tsSec": 1700000003, "hr": 58}
+        ]
+      }
+      ''');
+
+      expect(parsed.length, 2);
+      expect(parsed[0].tsEpoch, 1700000000);
+      expect(parsed[0].hr, 61);
+      expect(parsed[0].rrMs, [980, 1005]);
+      expect(parsed[0].skinTempC, 33.2);
+      expect(parsed[1].tsEpoch, 1700000003);
+      expect(parsed[1].hr, 58);
+      expect(parsed[1].rrMs, isEmpty);
+    });
+
+    test('commits Wear OS HR + IBI batches to SQLite BEFORE sending ACK', () async {
+      final id = await link.link();
+      bridge.hcStatus = GalaxyWatchHcStatus.unavailable;
+      final t = DateTime(2026, 11, 10, 4, 0).millisecondsSinceEpoch ~/ 1000;
+      bridge.wearBatches = [
+        GalaxyWatchWearBatch(
+          seqId: 2,
+          nodeId: 'watch-1',
+          payloadJson: '{"seqId":2,"samples":[{"tsSec":${t + 1},"hr":56,"rrMs":[1040,1060]}]}',
+        ),
+        GalaxyWatchWearBatch(
+          seqId: 1,
+          nodeId: 'watch-1',
+          payloadJson: '{"seqId":1,"samples":[{"tsSec":$t,"hr":55,"rrMs":[1080],"skinTempC":33.1}]}',
+        ),
+      ];
+
+      final rowsAtAck = <int, int>{};
+      final beatsAtAck = <int, int>{};
+      bridge.onAck = (seqId, nodeId) async {
+        final db = await LocalDb.instance;
+        final hrRows = await db.query('decoded_onehz', where: 'device_id = ?', whereArgs: [id]);
+        final rrRows = await db.query('decoded_rr', where: 'device_id = ?', whereArgs: [id]);
+        rowsAtAck[seqId] = hrRows.length;
+        beatsAtAck[seqId] = rrRows.length;
+      };
+
+      final report = await link.syncWithReport();
+      expect(report.ok, isTrue);
+      expect(report.wearBatches, 2);
+      expect(report.wearSamples, 2);
+      expect(report.wearRrBeats, 3);
+      // Ascending seqId order and rows already durable at ACK time.
+      expect(bridge.ackedWear, [(1, 'watch-1'), (2, 'watch-1')]);
+      expect(rowsAtAck[1], 1);
+      expect(beatsAtAck[1], 1);
+      expect(rowsAtAck[2], 2);
+      expect(beatsAtAck[2], 3);
+    });
+
+    test('does not ACK Wear OS batches if sync fails before commit', () async {
+      await link.link();
+      bridge.throwOnHcRead = true;
+      bridge.wearBatches = const [
+        GalaxyWatchWearBatch(
+          seqId: 5,
+          nodeId: 'watch-1',
+          payloadJson: '{"seqId":5,"samples":[{"tsSec":1700000000,"hr":60,"rrMs":[990]}]}',
+        ),
+      ];
+
+      final report = await link.syncWithReport();
+      expect(report.ok, isFalse);
+      expect(bridge.ackedWear, isEmpty);
+      expect(link.isSyncing, isFalse);
     });
   });
 }

@@ -1,4 +1,5 @@
-// Galaxy Watch bridge (Stage 1: Health Connect + Stage 2 Data SDK seam).
+// Galaxy Watch bridge (Stage 1: Health Connect, Stage 2: Data SDK seam,
+// Stage 3: Wear OS companion over Wearable Data Layer).
 //
 // Coordinates phone-side Samsung Galaxy Watch ingestion with a single owner
 // per data type so overlapping Samsung Health Data SDK and Health Connect
@@ -11,17 +12,20 @@
 //     remaining overlapping type (`heart_rate`, `sleep`, `steps`, `spo2`),
 //     strictly scoped to `com.sec.android.app.shealth` within the standard
 //     30-day foreground window (no background/history Play declarations).
-//   * HRV / RR intervals, respiratory rate, and stress are NOT emitted by
-//     either phone-side route; they stay absent until Stage 3 (Wear OS
-//     companion app with Samsung Health Sensor SDK) supplies real IBI beats.
+//   * Wear OS companion (`openstrap/wear_galaxy_watch`) delivers continuous
+//     HR + inter-beat intervals (IBI/RR) + optional skin temperature captured
+//     by Samsung Health Sensor SDK v1.4.1 with commit-before-ACK semantics.
+//   * Respiratory rate and stress remain absent on phone-side routes.
 //
 // Invariants preserved:
 //   * `galaxy_watch` stays out of `kDerivableSources` and default-off (R6).
-//   * Commit-before-cursor-advance: SQLite writes land under `ResetGate`
-//     before any Health Connect token or SDK timestamp cursor advances.
+//   * Commit-before-cursor-advance / commit-before-ACK: SQLite writes land
+//     under `ResetGate` before any cursor advances or `/openstrap/wear_ack`
+//     is sent to the watch.
 //   * Local day labels via `dayLabelOf()` for daily steps / SpO2 rollups.
 //   * Sticky sync guard always cleared in `finally`.
 
+import 'dart:convert' show jsonDecode;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -118,6 +122,43 @@ class GalaxyWatchSdkStatus {
   );
 }
 
+/// Status of the optional Wear OS companion app (`openstrap/wear_galaxy_watch`).
+@immutable
+class GalaxyWatchWearStatus {
+  const GalaxyWatchWearStatus({
+    required this.wearApiAvailable,
+    this.connectedNodeCount = 0,
+    this.pendingBatches = 0,
+    this.lastAckedSeq,
+  });
+
+  final bool wearApiAvailable;
+  final int connectedNodeCount;
+  final int pendingBatches;
+  final int? lastAckedSeq;
+
+  static const GalaxyWatchWearStatus unavailable = GalaxyWatchWearStatus(
+    wearApiAvailable: false,
+  );
+}
+
+/// One spooled batch received from the Wear OS companion watch over
+/// `/openstrap/wear_batch`, waiting for durable SQLite commit + ACK.
+@immutable
+class GalaxyWatchWearBatch {
+  const GalaxyWatchWearBatch({
+    required this.seqId,
+    required this.nodeId,
+    required this.payloadJson,
+    this.receivedAtMs = 0,
+  });
+
+  final int seqId;
+  final String nodeId;
+  final String payloadJson;
+  final int receivedAtMs;
+}
+
 /// Combined status surfaced in Devices and the link sheet.
 @immutable
 class GalaxyWatchStatus {
@@ -125,17 +166,21 @@ class GalaxyWatchStatus {
     required this.platformSupported,
     required this.healthConnect,
     required this.samsungSdk,
+    this.wear = GalaxyWatchWearStatus.unavailable,
     this.lastSyncAtSec,
   });
 
   final bool platformSupported;
   final GalaxyWatchHcStatus healthConnect;
   final GalaxyWatchSdkStatus samsungSdk;
+  final GalaxyWatchWearStatus wear;
   final int? lastSyncAtSec;
 
   bool get hasAnyGrant =>
       healthConnect.grantedPermissions.isNotEmpty ||
-      (samsungSdk.usable && samsungSdk.grantedTypes.isNotEmpty);
+      (samsungSdk.usable && samsungSdk.grantedTypes.isNotEmpty) ||
+      wear.connectedNodeCount > 0 ||
+      wear.pendingBatches > 0;
 
   static const GalaxyWatchStatus unsupportedPlatform = GalaxyWatchStatus(
     platformSupported: false,
@@ -145,6 +190,7 @@ class GalaxyWatchStatus {
       samsungHealthInstalled: false,
     ),
     samsungSdk: GalaxyWatchSdkStatus.unbundled,
+    wear: GalaxyWatchWearStatus.unavailable,
   );
 }
 
@@ -257,6 +303,9 @@ class GalaxyWatchSyncReport {
     this.hrSamples = 0,
     this.sleepEpochs = 0,
     this.observations = 0,
+    this.wearBatches = 0,
+    this.wearSamples = 0,
+    this.wearRrBeats = 0,
     this.error,
   });
 
@@ -264,14 +313,18 @@ class GalaxyWatchSyncReport {
   final int hrSamples;
   final int sleepEpochs;
   final int observations;
+  final int wearBatches;
+  final int wearSamples;
+  final int wearRrBeats;
   final String? error;
 }
 
-/// Seam over the two Android method channels + permission request so unit tests
-/// run deterministically without a real device.
+/// Seam over the three Android method channels + permission request so unit
+/// tests run deterministically without a real device.
 abstract class GalaxyWatchBridge {
   Future<GalaxyWatchHcStatus> getHealthConnectStatus();
   Future<GalaxyWatchSdkStatus> getSamsungSdkStatus();
+  Future<GalaxyWatchWearStatus> getWearStatus();
   Future<bool> requestHealthConnectPermissions();
   Future<bool> requestSamsungSdkPermissions();
   Future<GalaxyWatchBatch> readHealthConnectChanges({
@@ -283,21 +336,27 @@ abstract class GalaxyWatchBridge {
     int? sinceMs,
     required Set<String> types,
   });
+  Future<List<GalaxyWatchWearBatch>> drainWearBatches({int limit = 50});
+  Future<bool> ackWearBatch({required int seqId, required String nodeId});
 }
 
 class MethodChannelGalaxyWatchBridge implements GalaxyWatchBridge {
   MethodChannelGalaxyWatchBridge({
     MethodChannel? hcChannel,
     MethodChannel? sdkChannel,
+    MethodChannel? wearChannel,
     Health? health,
   })  : _hcChannel =
             hcChannel ?? const MethodChannel('openstrap/health_connect_galaxy_watch'),
         _sdkChannel =
             sdkChannel ?? const MethodChannel('openstrap/samsung_health_data'),
+        _wearChannel =
+            wearChannel ?? const MethodChannel('openstrap/wear_galaxy_watch'),
         _health = health;
 
   final MethodChannel _hcChannel;
   final MethodChannel _sdkChannel;
+  final MethodChannel _wearChannel;
   final Health? _health;
 
   static const List<HealthDataType> _hcReadTypes = <HealthDataType>[
@@ -420,6 +479,152 @@ class MethodChannelGalaxyWatchBridge implements GalaxyWatchBridge {
       return GalaxyWatchBatch(ok: false, error: '$e');
     }
   }
+
+  @override
+  Future<GalaxyWatchWearStatus> getWearStatus() async {
+    try {
+      final raw = await _wearChannel.invokeMapMethod<Object?, Object?>('getStatus');
+      if (raw == null) return GalaxyWatchWearStatus.unavailable;
+      return GalaxyWatchWearStatus(
+        wearApiAvailable: raw['wearApiAvailable'] == true,
+        connectedNodeCount: (raw['connectedNodeCount'] as num?)?.toInt() ?? 0,
+        pendingBatches: (raw['pendingBatches'] as num?)?.toInt() ?? 0,
+        lastAckedSeq: (raw['lastAckedSeq'] as num?)?.toInt(),
+      );
+    } catch (e) {
+      debugPrint('[galaxy_watch] Wear status failed: $e');
+      return GalaxyWatchWearStatus.unavailable;
+    }
+  }
+
+  @override
+  Future<List<GalaxyWatchWearBatch>> drainWearBatches({int limit = 50}) async {
+    try {
+      final raw = await _wearChannel.invokeMapMethod<Object?, Object?>(
+        'drainPendingBatches',
+        <String, Object?>{'limit': limit},
+      );
+      if (raw == null || raw['ok'] != true) return const [];
+      final out = <GalaxyWatchWearBatch>[];
+      for (final item in (raw['batches'] as List? ?? const [])) {
+        if (item is! Map) continue;
+        final seqId = (item['seqId'] as num?)?.toInt();
+        final nodeId = item['nodeId'] as String?;
+        final payloadJson = item['payloadJson'] as String?;
+        if (seqId == null ||
+            seqId <= 0 ||
+            nodeId == null ||
+            nodeId.isEmpty ||
+            payloadJson == null ||
+            payloadJson.isEmpty) {
+          continue;
+        }
+        out.add(
+          GalaxyWatchWearBatch(
+            seqId: seqId,
+            nodeId: nodeId,
+            payloadJson: payloadJson,
+            receivedAtMs: (item['receivedAtMs'] as num?)?.toInt() ?? 0,
+          ),
+        );
+      }
+      out.sort((a, b) => a.seqId.compareTo(b.seqId));
+      return out;
+    } catch (e) {
+      debugPrint('[galaxy_watch] Wear drain failed: $e');
+      return const [];
+    }
+  }
+
+  @override
+  Future<bool> ackWearBatch({required int seqId, required String nodeId}) async {
+    try {
+      final raw = await _wearChannel.invokeMapMethod<Object?, Object?>(
+        'ackBatch',
+        <String, Object?>{'seqId': seqId, 'nodeId': nodeId},
+      );
+      return raw?['ok'] == true;
+    } catch (e) {
+      debugPrint('[galaxy_watch] Wear ack failed: $e');
+      return false;
+    }
+  }
+}
+
+/// Pure parser for `/openstrap/wear_batch` JSON payloads emitted by the Wear OS
+/// companion app (`WatchSampleFilter.encodeBatch`).
+///
+/// Drops malformed or out-of-range fields instead of clamping or interpolating:
+///   * `tsSec > 0`
+///   * `hr` in `20..260` (never `0`)
+///   * `rrMs` elements in `250..2500` ms
+///   * `skinTempC` finite in `20.0..45.0` °C
+///
+/// Merges multiple entries on the same `tsSec` per field so HR/IBI and skin
+/// temperature arriving on the same second never clobber one another.
+@visibleForTesting
+List<NeutralSample> parseWearBatchJson(String raw) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    return const <NeutralSample>[];
+  }
+  if (decoded is! Map) return const <NeutralSample>[];
+  final samplesRaw = decoded['samples'];
+  if (samplesRaw is! List) return const <NeutralSample>[];
+
+  final hrByTs = <int, int>{};
+  final tempByTs = <int, double>{};
+  final rrByTs = <int, List<int>>{};
+  final tsSet = <int>{};
+
+  for (final item in samplesRaw) {
+    if (item is! Map) continue;
+    final ts = (item['tsSec'] as num?)?.toInt();
+    if (ts == null || ts <= 0) continue;
+
+    final hrRaw = item['hr'];
+    final hr = hrRaw is num ? hrRaw.toInt() : null;
+    final validHr = (hr != null && hr >= 20 && hr <= 260) ? hr : null;
+
+    final tempRaw = item['skinTempC'];
+    final temp = tempRaw is num ? tempRaw.toDouble() : null;
+    final validTemp =
+        (temp != null && !temp.isNaN && !temp.isInfinite && temp >= 20 && temp <= 45)
+            ? temp
+            : null;
+
+    final rrRaw = item['rrMs'];
+    final validRr = <int>[];
+    if (rrRaw is List) {
+      for (final beat in rrRaw) {
+        if (beat is! num) continue;
+        final ms = beat.toInt();
+        if (ms >= 250 && ms <= 2500) validRr.add(ms);
+      }
+    }
+
+    if (validHr == null && validTemp == null && validRr.isEmpty) continue;
+    tsSet.add(ts);
+    if (validHr != null) hrByTs[ts] = validHr;
+    if (validTemp != null) tempByTs[ts] = validTemp;
+    if (validRr.isNotEmpty) {
+      (rrByTs[ts] ??= <int>[]).addAll(validRr);
+    }
+  }
+
+  final sortedTs = tsSet.toList()..sort();
+  return [
+    for (final ts in sortedTs)
+      NeutralSample(
+        anchor: TimeAnchor.measured,
+        tsEpoch: ts,
+        hr: hrByTs[ts],
+        rrMs: rrByTs[ts] ?? const <int>[],
+        skinTempC: tempByTs[ts],
+      ),
+  ];
 }
 
 /// Pure parser for native `readChanges` payloads; drops malformed or
@@ -614,11 +819,12 @@ class GalaxyWatchLink {
   static Future<Map<String, Object?>?> pairedRow() =>
       pairedRowOf(kGalaxyWatchId);
 
-  /// Current status across Health Connect and the optional Samsung Data SDK.
+  /// Current status across Health Connect, Samsung Data SDK, and Wear OS companion.
   Future<GalaxyWatchStatus> getStatus() async {
     if (!_isAndroid()) return GalaxyWatchStatus.unsupportedPlatform;
     final hc = await _bridge.getHealthConnectStatus();
     final sdk = await _bridge.getSamsungSdkStatus();
+    final wear = await _bridge.getWearStatus();
     final row = await pairedRow();
     int? lastSync;
     if (row != null && row['id'] is String) {
@@ -629,6 +835,7 @@ class GalaxyWatchLink {
       platformSupported: true,
       healthConnect: hc,
       samsungSdk: sdk,
+      wear: wear,
       lastSyncAtSec: lastSync,
     );
   }
@@ -704,7 +911,9 @@ class GalaxyWatchLink {
     try {
       final status = await getStatus();
       final plan = selectGalaxyWatchSources(status);
-      if (plan.sdkTypes.isEmpty && plan.hcTypes.isEmpty) {
+      final wearBatches = await _bridge.drainWearBatches()
+        ..sort((a, b) => a.seqId.compareTo(b.seqId));
+      if (plan.sdkTypes.isEmpty && plan.hcTypes.isEmpty && wearBatches.isEmpty) {
         final r = const GalaxyWatchSyncReport(
           ok: false,
           error: 'no_permissions_granted',
@@ -752,7 +961,7 @@ class GalaxyWatchLink {
         if (sdkBatch != null && sdkBatch.ok) sdkBatch,
         if (hcBatch != null && hcBatch.ok) hcBatch,
       ];
-      if (activeBatches.isEmpty) {
+      if (activeBatches.isEmpty && wearBatches.isEmpty) {
         final err = hcBatch?.error ?? sdkBatch?.error ?? 'read_failed';
         final r = GalaxyWatchSyncReport(ok: false, error: err);
         lastReport.value = r;
@@ -845,13 +1054,55 @@ class GalaxyWatchLink {
         final nextSince = sdkBatch.nextSinceMs ?? nowMs;
         await LocalDb.setCursor(_shealthSinceCursor(deviceId), '$nextSince');
       }
-      await LocalDb.setCursor(_lastSyncCursor(deviceId), '${nowMs ~/ 1000}');
+
+      // COMMIT-BEFORE-ACK for Wear OS companion batches: commit each batch
+      // under ResetGate, verify neither forget nor reset ran, and ONLY THEN
+      // acknowledge so the watch may trim its SQLite queue.
+      int committedWearBatches = 0;
+      int committedWearSamples = 0;
+      int committedWearRrBeats = 0;
+      for (final wb in wearBatches) {
+        if (startForgets != _forgets || ResetGate.changedSince(resetGen)) {
+          final r = const GalaxyWatchSyncReport(ok: false, error: 'interrupted');
+          lastReport.value = r;
+          return r;
+        }
+        final samples = parseWearBatchJson(wb.payloadJson);
+        if (samples.isNotEmpty) {
+          await LocalDb.commitSyncBatch(
+            const [],
+            const [],
+            neutrals: samples,
+            deviceId: deviceId,
+            deviceFamily: kGalaxyWatchId,
+            resetGeneration: resetGen,
+          );
+          if (startForgets != _forgets || ResetGate.changedSince(resetGen)) {
+            final r = const GalaxyWatchSyncReport(ok: false, error: 'interrupted');
+            lastReport.value = r;
+            return r;
+          }
+          committedWearSamples += samples.length;
+          for (final s in samples) {
+            committedWearRrBeats += s.rrMs.length;
+          }
+        }
+        await _bridge.ackWearBatch(seqId: wb.seqId, nodeId: wb.nodeId);
+        committedWearBatches++;
+      }
+
+      if (activeBatches.isNotEmpty || committedWearBatches > 0) {
+        await LocalDb.setCursor(_lastSyncCursor(deviceId), '${nowMs ~/ 1000}');
+      }
 
       final r = GalaxyWatchSyncReport(
         ok: true,
         hrSamples: neutrals.length,
         sleepEpochs: epochs.length,
         observations: obs.length,
+        wearBatches: committedWearBatches,
+        wearSamples: committedWearSamples,
+        wearRrBeats: committedWearRrBeats,
       );
       lastReport.value = r;
       return r;

@@ -175,6 +175,8 @@ dependencies {
     if (samsungDataAars.isNotEmpty()) {
         implementation(files(samsungDataAars))
     }
+    // Wearable Data Layer listener + MessageClient for the optional Wear OS companion app.
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
     // Backs isCoreLibraryDesugaringEnabled (required by ota_update 7.x).
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Native sleep-session writer. Match health 11.1.1's AndroidX version so

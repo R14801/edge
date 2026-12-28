@@ -263,8 +263,13 @@ configure:
   types so nothing is counted twice, and can additionally read skin
   temperature, body composition, sleep score, Energy Score, sleep-apnea flags,
   and irregular heart-rhythm notifications (where supported by your phone and
-  region). Everything read stays strictly on your device in the local database
-  and is never sent to any server.
+  region). Builds that also include the optional Wear OS companion app
+  (`Edge Watch`) read continuous heart rate, inter-beat intervals, and optional
+  skin temperature directly on your watch via the Samsung Health Sensor SDK and
+  transfer sealed batches over the local Bluetooth Wearable Data Layer; the
+  watch clears a batch only after the phone confirms it is saved locally.
+  Everything read stays strictly on your device in the local database and is
+  never sent to any server.
 - **OpenRouter sign-in** — you can sign in at openrouter.ai instead of pasting
   an AI Coach key. The sign-in happens in your browser; OpenRouter hands the App
   a key for your own OpenRouter account, which is kept in the device

@@ -127,11 +127,20 @@ class _GalaxyWatchLinkScreenState extends State<GalaxyWatchLinkScreen>
         await _refresh();
         if (!mounted) return;
         setState(() {
-          _message = report.ok
-              ? 'Synced ${report.hrSamples} HR samples, '
-                  '${report.sleepEpochs} sleep stages, '
-                  '${report.observations} daily readings.'
-              : _friendlySyncError(report.error);
+          if (!report.ok) {
+            _message = _friendlySyncError(report.error);
+          } else {
+            final parts = <String>[
+              if (report.hrSamples > 0) '${report.hrSamples} HR samples',
+              if (report.sleepEpochs > 0) '${report.sleepEpochs} sleep stages',
+              if (report.observations > 0) '${report.observations} daily readings',
+              if (report.wearBatches > 0)
+                '${report.wearSamples} watch samples (${report.wearRrBeats} beats)',
+            ];
+            _message = parts.isEmpty
+                ? 'Synced — no new Galaxy Watch data.'
+                : 'Synced ${parts.join(', ')}.';
+          }
         });
       });
 
@@ -217,6 +226,19 @@ class _GalaxyWatchLinkScreenState extends State<GalaxyWatchLinkScreen>
     return 'Active (${list.length} types): ${list.join(', ')}.';
   }
 
+  static String _wearSub(GalaxyWatchWearStatus wear) {
+    if (!wear.wearApiAvailable) {
+      return 'Wearable Data Layer unavailable on this device. '
+          'Install the Edge Watch companion on a paired Wear OS 3+ watch for continuous HR & IBI.';
+    }
+    final ack = wear.lastAckedSeq != null ? ' · last ACK #${wear.lastAckedSeq}' : '';
+    if (wear.connectedNodeCount == 0 && wear.pendingBatches == 0) {
+      return 'No watch node connected right now. Open Edge Watch on your Galaxy Watch to stream HR & IBI$ack.';
+    }
+    return '${wear.connectedNodeCount} watch node(s) connected · '
+        '${wear.pendingBatches} pending batch(es)$ack.';
+  }
+
   static String _formatLastSync(int? epochSec) {
     if (epochSec == null) return 'Never synced';
     final dt = DateTime.fromMillisecondsSinceEpoch(epochSec * 1000).toLocal();
@@ -297,14 +319,16 @@ class _GalaxyWatchLinkScreenState extends State<GalaxyWatchLinkScreen>
                                 ? null
                                 : _requestSdk,
                           ),
-                          const SetRow(
+                          SetRow(
                             LucideIcons.watch,
-                            C.indigo,
+                            status != null &&
+                                    status.wear.connectedNodeCount > 0
+                                ? C.green
+                                : C.indigo,
                             'Wear OS companion (HRV & raw beats)',
-                            sub: 'Planned (Stage 3). Neither Health Connect nor '
-                                'Samsung Health exports HRV/IBI, respiratory '
-                                'rate, or stress — a companion watch app using '
-                                'the Sensor SDK fills that gap.',
+                            sub: status == null
+                                ? 'Checking…'
+                                : _wearSub(status.wear),
                             chevron: false,
                           ),
                         ]),
