@@ -63,17 +63,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     buildFeatures {
         buildConfig = true
     }
 
     sourceSets {
         getByName("main") {
-            java.srcDir(if (hasSamsungHealthSdk) "src/samsungSdk/kotlin" else "src/noSamsungSdk/kotlin")
+            java.directories.add(if (hasSamsungHealthSdk) "src/samsungSdk/kotlin" else "src/noSamsungSdk/kotlin")
         }
     }
 
@@ -167,6 +163,12 @@ for (buildType in listOf("release", "profile")) {
 
 flutter {
     source = "../.."
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 
 dependencies {

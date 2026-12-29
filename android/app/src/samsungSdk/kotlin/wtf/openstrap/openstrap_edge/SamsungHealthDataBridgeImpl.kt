@@ -224,7 +224,7 @@ internal class SamsungHealthDataBridgeImpl : SamsungHealthDataBridge {
                         for (dp in readUpserts(dataStore, DataTypes.SLEEP, timeFilter)) {
                             val sessions = dp.getValue(DataType.SleepType.SESSIONS) ?: emptyList()
                             for (session in sessions) {
-                                for (stage in session.stages) {
+                                for (stage in session.stages.orEmpty()) {
                                     val name = mapStage(stage.stage) ?: continue
                                     val a = stage.startTime.epochSecond
                                     val b = stage.endTime.epochSecond
@@ -240,7 +240,7 @@ internal class SamsungHealthDataBridgeImpl : SamsungHealthDataBridge {
                                         "vendorKey" to "sleep_score",
                                         "value" to score.toDouble(),
                                         "unit" to null,
-                                        "tsSec" to dp.endTime.epochSecond,
+                                        "tsSec" to (dp.endTime ?: dp.startTime).epochSecond,
                                     ),
                                 )
                             }
@@ -317,7 +317,7 @@ internal class SamsungHealthDataBridgeImpl : SamsungHealthDataBridge {
 
                     if ("body_composition" in active) {
                         for (dp in readUpserts(dataStore, DataTypes.BODY_COMPOSITION, timeFilter)) {
-                            val ts = dp.endTime.epochSecond
+                            val ts = (dp.endTime ?: dp.startTime).epochSecond
                             addVendorFloat(vendorObsOut, "body_fat_pct", dp.getValue(DataType.BodyCompositionType.BODY_FAT), "%", ts)
                             addVendorFloat(vendorObsOut, "body_fat_mass_kg", dp.getValue(DataType.BodyCompositionType.BODY_FAT_MASS), "kg", ts)
                             addVendorFloat(vendorObsOut, "skeletal_muscle_mass_kg", dp.getValue(DataType.BodyCompositionType.SKELETAL_MUSCLE_MASS), "kg", ts)
@@ -345,7 +345,7 @@ internal class SamsungHealthDataBridgeImpl : SamsungHealthDataBridge {
                                         "vendorKey" to "energy_score",
                                         "value" to score.toDouble(),
                                         "unit" to null,
-                                        "tsSec" to dp.endTime.epochSecond,
+                                        "tsSec" to (dp.endTime ?: dp.startTime).epochSecond,
                                     ),
                                 )
                             }
@@ -365,7 +365,7 @@ internal class SamsungHealthDataBridgeImpl : SamsungHealthDataBridge {
                                     "vendorKey" to "sleep_apnea_detected",
                                     "value" to numeric,
                                     "unit" to null,
-                                    "tsSec" to dp.endTime.epochSecond,
+                                    "tsSec" to (dp.endTime ?: dp.startTime).epochSecond,
                                 ),
                             )
                         }
@@ -380,7 +380,7 @@ internal class SamsungHealthDataBridgeImpl : SamsungHealthDataBridge {
                                         "vendorKey" to "irregular_rhythm_detected",
                                         "value" to 1.0,
                                         "unit" to null,
-                                        "tsSec" to dp.endTime.epochSecond,
+                                        "tsSec" to (dp.endTime ?: dp.startTime).epochSecond,
                                     ),
                                 )
                             }

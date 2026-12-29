@@ -18,17 +18,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     buildFeatures {
         buildConfig = true
     }
 
     sourceSets {
         getByName("main") {
-            java.srcDir(if (hasSamsungSensorSdk) "src/samsungSensor/kotlin" else "src/noSamsungSensor/kotlin")
+            java.directories.add(if (hasSamsungSensorSdk) "src/samsungSensor/kotlin" else "src/noSamsungSensor/kotlin")
         }
     }
 
@@ -46,6 +42,12 @@ android {
         release {
             isMinifyEnabled = false
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
